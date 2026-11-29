@@ -1,0 +1,59 @@
+# .circleci/config.yml — Pipeline CI pour une application Android (Java, Gradle)
+# Placer ce fichier dans le dossier .circleci/ à la racine du dépôt GitHub.
+version: 2.1
+
+executors:
+  android-exec:
+    docker:
+      - image: cimg/android:2024.01.1   # image officielle CircleCI avec SDK Android + JDK 17
+    resource_class: large
+    environment:
+      # Limite la mémoire de Gradle pour éviter les plantages "out of memory"
+      GRADLE_OPTS: -Xmx3g -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2
+
+jobs:
+  unit-tests:
+    executor: android-exec
+    steps:
+      - checkout
+      - restore_cache:
+          key: gradle-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}
+      - run:
+          name: Rendre gradlew exécutable
+          command: chmod +x ./gradlew
+      - run:
+          name: Lancer les tests unitaires
+          command: ./gradlew testDebugUnitTest
+      - save_cache:
+          key: gradle-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}
+          paths:
+            - ~/.gradle
+      - store_test_results:
+          path: app/build/test-results
+      - store_artifacts:
+          path: app/build/reports/tests
+          destination: rapports-tests
+
+  build-apk:
+    executor: android-exec
+    steps:
+      - checkout
+      - restore_cache:
+          key: gradle-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}
+      - run:
+          name: Rendre gradlew exécutable
+          command: chmod +x ./gradlew
+      - run:
+          name: Construire l'APK (debug)
+          command: ./gradlew assembleDebug
+      - store_artifacts:
+          path: app/build/outputs/apk/debug
+          destination: apk
+
+workflows:
+  build-and-test:
+    jobs:
+      - unit-tests
+      - build-apk:
+          requires:
+            - unit-tests
